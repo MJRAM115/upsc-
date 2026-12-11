@@ -4,6 +4,7 @@ from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from urllib.parse import urlencode
 import xml.etree.ElementTree as ET
+import os
 import json
 import re
 import sqlite3
@@ -15,8 +16,10 @@ ROOT = Path(__file__).parent / 'CHANAKYA'
 st.set_page_config(page_title='CHANAKYA OS', layout='wide')
 st.title('CHANAKYA OS')
 st.caption('UPSC 2027 · Personal study command center')
-provider = st.sidebar.selectbox('AI provider', ['OpenAI', 'Google Gemini', 'Azure OpenAI', 'Anthropic Claude', 'Groq', 'OpenRouter'])
-key = st.sidebar.text_input(f'Your {provider} API key', type='password', key=f'key-{provider}',
+provider = st.sidebar.selectbox('AI provider', ['Groq', 'OpenAI', 'Google Gemini', 'Azure OpenAI', 'Anthropic Claude', 'OpenRouter'])
+key = os.environ.get('GROQ_API_KEY', '').strip() if provider == 'Groq' else ''
+if not key:
+    key = st.sidebar.text_input(f'Your {provider} API key', type='password', key=f'key-{provider}',
                             help='Used only for requests from this session.')
 if provider == 'Google Gemini':
     st.sidebar.markdown('[Create a Gemini key](https://aistudio.google.com/app/apikey)')

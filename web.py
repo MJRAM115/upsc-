@@ -16,9 +16,9 @@ ROOT = Path(__file__).parent / 'CHANAKYA'
 st.set_page_config(page_title='CHANAKYA OS', layout='wide')
 st.title('CHANAKYA OS')
 st.caption('UPSC 2027 · Personal study command center')
-provider = st.sidebar.selectbox('AI provider', ['Groq', 'OpenAI', 'Google Gemini', 'Azure OpenAI', 'Anthropic Claude', 'OpenRouter'])
+provider = st.sidebar.selectbox('AI provider', ['OVHcloud · Free, no key', 'Groq', 'OpenAI', 'Google Gemini', 'Azure OpenAI', 'Anthropic Claude', 'OpenRouter'])
 key = os.environ.get('GROQ_API_KEY', '').strip() if provider == 'Groq' else ''
-if not key:
+if provider != 'OVHcloud · Free, no key' and not key:
     key = st.sidebar.text_input(f'Your {provider} API key', type='password', key=f'key-{provider}',
                             help='Used only for requests from this session.')
 if provider == 'Google Gemini':
@@ -29,8 +29,10 @@ if provider == 'Azure OpenAI':
     azure_endpoint = st.sidebar.text_input('Azure resource URL', placeholder='https://your-resource.openai.azure.com')
     azure_deployment = st.sidebar.text_input('Azure chat deployment name')
 live_news = provider in ('OpenAI', 'Google Gemini')
+if provider == 'OVHcloud · Free, no key':
+    st.sidebar.caption('Anonymous model access. Shared limit: about 2 requests/minute per server IP.')
 if not live_news:
-    st.sidebar.caption('Chat and study files are available. Choose OpenAI or Google Gemini for live news.')
+    st.sidebar.caption('Live news search uses OpenAI or Google Gemini. The key-free news tab is always available.')
 briefing, chat, library, dashboard = st.tabs(['UPSC News · No key', 'Assistant', 'Study materials', 'Command center'])
 with dashboard:
     st.components.v1.html((ROOT/'Materials'/'CHANAKYA_OS_News.html').read_text('utf8'), height=860, scrolling=True)
@@ -200,12 +202,15 @@ def ask_chat_provider(provider, key, messages, instructions, azure_endpoint, azu
                 raise ValueError('Enter the name of a chat model deployment in this Azure resource.')
             url = endpoint + '/openai/v1/chat/completions'
             headers['api-key'] = key
+        elif provider == 'OVHcloud · Free, no key':
+            url, model = ('https://endpoints.ai.cloud.ovh.net/v1/chat/completions', 'solaria-3')
         else:
             url, model = {
                 'Groq': ('https://api.groq.com/openai/v1/chat/completions', 'llama-3.3-70b-versatile'),
                 'OpenRouter': ('https://openrouter.ai/api/v1/chat/completions', 'openrouter/free'),
             }[provider]
-            headers['Authorization'] = 'Bearer ' + key
+            if provider != 'OVHcloud · Free, no key':
+                headers['Authorization'] = 'Bearer ' + key
         payload = {'model': model, 'messages': [{'role': 'system', 'content': instructions}, *messages]}
     req = urllib.request.Request(url, json.dumps(payload).encode(), headers)
     with urllib.request.urlopen(req, timeout=120) as response:
@@ -225,7 +230,7 @@ with chat:
     news = st.button('Research today’s UPSC news', disabled=not live_news)
     q = st.chat_input('Ask Chanakya about your preparation')
     if q or news:
-        if not key: st.info(f'Enter your {provider} API key in the sidebar.'); st.stop()
+        if provider != 'OVHcloud · Free, no key' and not key: st.info(f'Enter your {provider} API key in the sidebar.'); st.stop()
         date = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5,minutes=30))).date()
         if news: q = f'Research significant news for {date} IST across India, Andhra Pradesh and the world. Cite dated sources, distinguish facts and analysis, link to GS papers, and give revision cues and a mains question.'
         messages=[] if news else [{'role':role,'content':v} for role,v in history[-10:]]

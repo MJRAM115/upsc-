@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: chanakya-os
+    runtime: python
+    branch: chanakya-render
+    buildCommand: pip install -r requirements.txt
+    startCommand: streamlit run web.py --server.address 0.0.0.0 --server.port $PORT --server.headless true
+    healthCheckPath: /_stcore/health

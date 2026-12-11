@@ -1,4 +1,9 @@
 import datetime
+from concurrent.futures import ThreadPoolExecutor
+from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
+from urllib.parse import urlencode
+import xml.etree.ElementTree as ET
 import json
 import re
 import sqlite3
@@ -23,9 +28,118 @@ if provider == 'Azure OpenAI':
 live_news = provider in ('OpenAI', 'Google Gemini')
 if not live_news:
     st.sidebar.caption('Chat and study files are available. Choose OpenAI or Google Gemini for live news.')
-chat, library, dashboard = st.tabs(['Assistant', 'Study materials', 'Command center'])
+briefing, chat, library, dashboard = st.tabs(['UPSC News · No key', 'Assistant', 'Study materials', 'Command center'])
 with dashboard:
     st.components.v1.html((ROOT/'Materials'/'CHANAKYA_OS_News.html').read_text('utf8'), height=860, scrolling=True)
+IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+TOPICS = {
+    'Governance & social issues': ('India Supreme Court parliament education public health policy', 'GS II · Polity and social justice', 'Who implements the decision, and how would you measure results?'),
+    'Economy & agriculture': ('India RBI inflation employment agriculture trade policy', 'GS III · Economy and agriculture', 'Trace the effect on households, firms and the government.'),
+    'International relations & security': ('India diplomacy world international security agreements', 'GS II / III · International relations and security', 'What are India’s interests and policy options?'),
+    'Environment & disasters': ('India environment climate cyclone pollution biodiversity', 'GS III · Environment and disaster management', 'Which prevention or adaptation measures address the main risk?'),
+    'Science & technology': ('India ISRO science technology research semiconductor', 'GS III · Science and technology', 'Explain the technology and one practical application.'),
+    'History & culture': ('India archaeology heritage UNESCO culture', 'GS I · Art, culture and history', 'Identify the place, period and feature to recall for Prelims.'),
+    'Andhra Pradesh': ('Andhra Pradesh government economy agriculture education policy', 'APPSC · Andhra Pradesh current affairs', 'What changes for residents, and which district or agency is involved?'),
+}
+PIB = 'https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3'
+
+class FeedText(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+    def handle_data(self, data):
+        self.parts.append(data)
+
+def feed_items(url, requested_day):
+    req = urllib.request.Request(url, headers={'User-Agent': 'ChanakyaUPSC/1.0'})
+    with urllib.request.urlopen(req, timeout=9) as response:
+        content = response.read(2_000_001)
+    if len(content) > 2_000_000 or b'<!DOCTYPE' in content.upper():
+        raise ValueError('Unsupported feed')
+    items = []
+    for node in ET.fromstring(content).findall('./channel/item'):
+        title = (node.findtext('title') or '').strip()
+        link = (node.findtext('link') or '').strip()
+        try:
+            dt = parsedate_to_datetime(node.findtext('pubDate') or '')
+            if dt.tzinfo is None:
+                continue
+            dt = dt.astimezone(IST)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if not title or not link.startswith('https://') or dt.date().isoformat() != requested_day:
+            continue
+        parser = FeedText()
+        parser.feed(node.findtext('description') or '')
+        summary = ' '.join(' '.join(parser.parts).split())
+        if summary.lower().startswith(title.lower()) or url != PIB:
+            summary = ''
+        elif len(summary) > 300:
+            summary = summary[:300].rsplit(' ', 1)[0] + '…'
+        items.append((dt, title, link, node.findtext('source') or ('PIB' if url == PIB else 'Google News'), summary))
+    return sorted(items, reverse=True)
+
+@st.cache_data(ttl=900, show_spinner=False, max_entries=12)
+def load_briefing(day):
+    date = datetime.date.fromisoformat(day)
+    tomorrow = date + datetime.timedelta(days=1)
+    urls = {'Official releases': PIB}
+    for topic, (query, _, _) in TOPICS.items():
+        query += f' after:{day} before:{tomorrow}'
+        urls[topic] = 'https://news.google.com/rss/search?' + urlencode({'q':query,'hl':'en-IN','gl':'IN','ceid':'IN:en'})
+    with ThreadPoolExecutor(max_workers=len(urls)) as pool:
+        jobs = {topic: pool.submit(feed_items, url, day) for topic, url in urls.items()}
+        results = {}
+        for topic, job in jobs.items():
+            try:
+                results[topic] = job.result()
+            except (OSError, ET.ParseError, ValueError):
+                results[topic] = None
+    return results
+
+with briefing:
+    st.subheader('Daily current affairs')
+    st.caption('Key-free briefing from public news feeds. Read the linked article for full context. Syllabus tags and study prompts are provided by topic.')
+    today = datetime.datetime.now(IST).date()
+    day = st.date_input('Publication date (India time)', today, max_value=today,
+                        min_value=today-datetime.timedelta(days=7))
+    if st.button('Load key-free briefing', type='primary'):
+        st.session_state['brief_day'] = day.isoformat()
+        with st.spinner('Reading public feeds…'):
+            st.session_state['brief_items'] = load_briefing(day.isoformat())
+    if st.session_state.get('brief_day') == day.isoformat():
+        results = st.session_state['brief_items']
+        failures = [topic for topic, items in results.items() if items is None]
+        if failures:
+            st.warning('Feed unavailable for: ' + ', '.join(failures))
+        if not any(results.values()):
+            st.info('No dated headlines were returned. Try yesterday or open the official PIB release page.')
+            st.link_button('Open PIB releases', 'https://pib.gov.in/AllRelease.aspx')
+        seen = set()
+        for topic, items in results.items():
+            if not items:
+                continue
+            count = 0
+            courses, prompt = TOPICS[topic][1:] if topic in TOPICS else ('UPSC · Official releases', 'Identify the ministry, objective and implementation mechanism.')
+            with st.expander(topic + ' · ' + courses, expanded=True):
+                for dt, title, link, source, summary in items:
+                    fingerprint = re.sub(r'[^a-z0-9]+',' ',title.casefold()).strip()
+                    if link in seen or fingerprint in seen:
+                        continue
+                    seen.update((fingerprint, link))
+                    st.text(title)
+                    st.caption(source + ' · ' + dt.strftime('%H:%M IST'))
+                    if summary:
+                        st.text(summary)
+                    st.link_button('Read source', link)
+                    count += 1
+                    if count == 4:
+                        break
+                if count:
+                    st.caption('Revision prompt · ' + prompt)
+                else:
+                    st.caption('These headlines already appear in another section.')
+
 with library:
     files = sorted((ROOT/'Materials').iterdir())
     selected = st.selectbox('Study file', files, format_func=lambda p:p.name)

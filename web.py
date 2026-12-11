@@ -33,13 +33,13 @@ with dashboard:
     st.components.v1.html((ROOT/'Materials'/'CHANAKYA_OS_News.html').read_text('utf8'), height=860, scrolling=True)
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 TOPICS = {
-    'Governance & social issues': ('India Supreme Court parliament education public health policy', 'GS II · Polity and social justice', 'Who implements the decision, and how would you measure results?'),
-    'Economy & agriculture': ('India RBI inflation employment agriculture trade policy', 'GS III · Economy and agriculture', 'Trace the effect on households, firms and the government.'),
-    'International relations & security': ('India diplomacy world international security agreements', 'GS II / III · International relations and security', 'What are India’s interests and policy options?'),
-    'Environment & disasters': ('India environment climate cyclone pollution biodiversity', 'GS III · Environment and disaster management', 'Which prevention or adaptation measures address the main risk?'),
-    'Science & technology': ('India ISRO science technology research semiconductor', 'GS III · Science and technology', 'Explain the technology and one practical application.'),
-    'History & culture': ('India archaeology heritage UNESCO culture', 'GS I · Art, culture and history', 'Identify the place, period and feature to recall for Prelims.'),
-    'Andhra Pradesh': ('Andhra Pradesh government economy agriculture education policy', 'APPSC · Andhra Pradesh current affairs', 'What changes for residents, and which district or agency is involved?'),
+    'Governance & social issues': ('India ("Supreme Court" OR Parliament OR education OR "public health")', 'GS II · Polity and social justice', 'Who implements the decision, and how would you measure results?'),
+    'Economy & agriculture': ('India (RBI OR inflation OR employment OR agriculture OR trade)', 'GS III · Economy and agriculture', 'Trace the effect on households, firms and the government.'),
+    'International relations & security': ('India (diplomacy OR security OR summit OR treaty)', 'GS II / III · International relations and security', 'What are India’s interests and policy options?'),
+    'Environment & disasters': ('India (climate OR cyclone OR pollution OR biodiversity)', 'GS III · Environment and disaster management', 'Which prevention or adaptation measures address the main risk?'),
+    'Science & technology': ('India (ISRO OR science OR technology OR semiconductor)', 'GS III · Science and technology', 'Explain the technology and one practical application.'),
+    'History & culture': ('India (archaeology OR heritage OR UNESCO OR culture)', 'GS I · Art, culture and history', 'Identify the place, period and feature to recall for Prelims.'),
+    'Andhra Pradesh': ('"Andhra Pradesh" (government OR economy OR agriculture OR education)', 'APPSC · Andhra Pradesh current affairs', 'What changes for residents, and which district or agency is involved?'),
 }
 PIB = 'https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3'
 
@@ -83,7 +83,7 @@ def feed_items(url, requested_day):
 def load_briefing(day):
     date = datetime.date.fromisoformat(day)
     tomorrow = date + datetime.timedelta(days=1)
-    urls = {'Official releases': PIB}
+    urls = {'Official releases': PIB, 'PIB in the news index': 'https://news.google.com/rss/search?' + urlencode({'q':f'site:pib.gov.in after:{day} before:{tomorrow}','hl':'en-IN','gl':'IN','ceid':'IN:en'})}
     for topic, (query, _, _) in TOPICS.items():
         query += f' after:{day} before:{tomorrow}'
         urls[topic] = 'https://news.google.com/rss/search?' + urlencode({'q':query,'hl':'en-IN','gl':'IN','ceid':'IN:en'})
